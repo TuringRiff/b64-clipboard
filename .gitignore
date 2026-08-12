@@ -1,0 +1,29 @@
+# Pester / 测试产物
+testResults*.xml
+TestResults*.xml
+coverage*.xml
+TestResults/
+
+# b64.Tests.ps1 在 TEMP 里建临时文件，正常不会落到仓库；这里兜个底
+b64_test_*.bin
+b64_whatif_*.bin
+b64-pester-bootstrap-*.ps1
+
+# 临时与备份
+*.tmp
+*.bak
+*~
+
+# 编辑器 / IDE
+.vscode/
+.idea/
+*.swp
+
+# Windows
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
