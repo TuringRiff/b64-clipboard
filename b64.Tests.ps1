@@ -158,10 +158,20 @@ Describe 'b64.ps1' {
         }
 
         It 'Decode 模式下用 FallbackEncoding 兜底非 UTF-8 字节' {
+            if ('System.Text.CodePagesEncodingProvider' -as [type]) {
+                [System.Text.Encoding]::RegisterProvider([System.Text.CodePagesEncodingProvider]::Instance)
+            }
             $gbk = [System.Text.Encoding]::GetEncoding('GB18030')
             $b = $gbk.GetBytes('简体中文')
             & $script:Sut -Text (ConvertTo-B64 $b) -Mode Decode -FallbackEncoding GB18030 |
                 Should -Be '简体中文'
+        }
+
+        It '全新子进程下 FallbackEncoding 代码页依然可用' {
+            $b = [byte[]]@(0xBC, 0xF2, 0xCC, 0xE5, 0xD6, 0xD0, 0xCE, 0xC4) # '简体中文' 的 GB18030 字节
+            $r = Invoke-Sut -Argument @('-Text', (ConvertTo-B64 $b), '-Mode', 'Decode', '-FallbackEncoding', 'GB18030')
+            $r.ExitCode | Should -Be 0
+            $r.Output.Trim() | Should -Be '简体中文'
         }
     }
 
@@ -255,6 +265,18 @@ Describe 'b64.ps1' {
             & $script:Sut -Text (ConvertTo-B64 $original) -Mode Decode -OutFile $script:TempOut
             $written = [System.IO.File]::ReadAllBytes($script:TempOut)
             $written | Should -Be $original
+        }
+
+        It '-Mode Decode -OutFile 跳过文本转换（即使传入不存在的 FallbackEncoding 也不报错）' {
+            $original = [byte[]]@(0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x80, 0x81)
+            & $script:Sut -Text (ConvertTo-B64 $original) -Mode Decode -OutFile $script:TempOut -FallbackEncoding 'NoSuchEncoding_XYZ'
+            $written = [System.IO.File]::ReadAllBytes($script:TempOut)
+            $written | Should -Be $original
+        }
+
+        It 'Auto 模式下解码文本配合 -OutFile 仍能写出原始字节' {
+            & $script:Sut -Text 'SGVsbG8=' -OutFile $script:TempOut
+            [System.IO.File]::ReadAllBytes($script:TempOut) | Should -Be ([System.Text.Encoding]::ASCII.GetBytes('Hello'))
         }
 
         It '-WhatIf 不写文件' {

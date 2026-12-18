@@ -126,6 +126,7 @@ begin {
     # 除 Tab/CR/LF 外的 C0 控制字符、DEL、以及 Unicode 替换字符
     $script:ImplausibleTextPattern = '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFD]'
     $script:WinFormsLoaded = $false
+    $script:CodePagesRegistered = $false
 
     function Show-Notification {
         <#
@@ -302,7 +303,11 @@ begin {
 
             # 要求解码结果像文本，否则判定失败（Auto 判定用）。
             [Parameter()]
-            [switch]$RequirePlausibleText
+            [switch]$RequirePlausibleText,
+
+            # 仅解码出原始字节数组，跳过文本编码探测与字符串转换（-Mode Decode -OutFile 用）。
+            [Parameter()]
+            [switch]$BytesOnly
         )
 
         $fail = {
@@ -322,6 +327,13 @@ begin {
             return & $fail 'Base64 解码失败'
         }
         if ($bytes.Length -eq 0) { return & $fail 'Base64 解码结果为空' }
+
+        if ($BytesOnly) {
+            return [pscustomobject]@{
+                Success = $true; Reason = $null
+                Text = $null; Byte = $bytes; EncodingName = $null
+            }
+        }
 
         $decodedText = $null
         $encodingName = $null
@@ -346,6 +358,13 @@ begin {
                     return & $fail '解码结果不是有效的 UTF-8 文本'
                 }
                 try {
+                    if (-not $script:CodePagesRegistered) {
+                        $providerType = 'System.Text.CodePagesEncodingProvider' -as [type]
+                        if ($null -ne $providerType) {
+                            [System.Text.Encoding]::RegisterProvider($providerType::Instance)
+                        }
+                        $script:CodePagesRegistered = $true
+                    }
                     $decodedText = [System.Text.Encoding]::GetEncoding($FallbackEncodingName).GetString($bytes)
                     $encodingName = $FallbackEncodingName
                 } catch {
@@ -400,7 +419,10 @@ begin {
 
             [Parameter(Mandatory)]
             [ValidateNotNullOrEmpty()]
-            [string]$FallbackEncodingName
+            [string]$FallbackEncodingName,
+
+            [Parameter()]
+            [switch]$BytesOnly
         )
 
         if ($Direction -eq 'Encode') {
@@ -413,7 +435,7 @@ begin {
         }
 
         if ($Direction -eq 'Decode') {
-            $result = ConvertFrom-Base64 -Value $Value -FallbackEncodingName $FallbackEncodingName
+            $result = ConvertFrom-Base64 -Value $Value -FallbackEncodingName $FallbackEncodingName -BytesOnly:$BytesOnly
             if (-not $result.Success) { throw $result.Reason }
             return [pscustomobject]@{
                 Action = 'Decoded'
@@ -470,8 +492,9 @@ end {
             $sourceList = $inputBuffer.ToArray()
         }
 
+        $bytesOnly = $PSBoundParameters.ContainsKey('OutFile') -and ($Mode -eq 'Decode')
         $results = foreach ($source in $sourceList) {
-            Invoke-Base64Conversion -Value $source -Direction $Mode -FallbackEncodingName $FallbackEncoding
+            Invoke-Base64Conversion -Value $source -Direction $Mode -FallbackEncodingName $FallbackEncoding -BytesOnly:$bytesOnly
         }
         $results = @($results)
 
